@@ -1,0 +1,59 @@
+workflows:
+  hitv-admin-unsigned:
+    name: HiTV Admin v1.0.2 Fullscreen - IPA chưa ký
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          xcodegen generate --spec project.yml
+          xcodebuild -list -project HiTVAdmin.xcodeproj
+      - name: Build unsigned iOS application
+        script: |
+          set -euo pipefail
+          xcodebuild -project HiTVAdmin.xcodeproj -scheme HiTVAdmin \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          APP="$CM_BUILD_DIR/build/Build/Products/Release-iphoneos/HiTVAdmin.app"
+          test -f "$APP/Info.plist"
+          test -f "$APP/HiTVAdmin"
+          test -f "$APP/Index.html"
+          /usr/libexec/PlistBuddy -c "Print :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName" "$APP/Info.plist"
+          /usr/bin/file "$APP/HiTVAdmin"
+          mkdir -p "$CM_BUILD_DIR/artifacts" "$CM_BUILD_DIR/package/Payload"
+          ditto "$APP" "$CM_BUILD_DIR/package/Payload/HiTVAdmin.app"
+          cd "$CM_BUILD_DIR/package"
+          /usr/bin/zip -qry "$CM_BUILD_DIR/artifacts/HiTV-Admin-v1.0.2-unsigned.ipa" Payload
+    artifacts:
+      - artifacts/*.ipa
+  hitv-admin-signed:
+    name: HiTV Admin v1.0.2 Fullscreen - IPA ký Ad Hoc
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: com.hitv.admin
+    scripts:
+      - name: Generate Xcode project
+        script: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          xcodegen generate --spec project.yml
+      - name: Apply signing profiles
+        script: xcode-project use-profiles
+      - name: Build signed IPA
+        script: |
+          xcode-project build-ipa --project HiTVAdmin.xcodeproj --scheme HiTVAdmin
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
